@@ -1,4 +1,5 @@
 import { audio, init as initAudio, createReverbImpulse } from './audio.js';
+import { clock, onClock, DIVISIONS, TICKS_PER_BEAT } from './clock.js';
 
 export const effects = {
   delaySend: null,
@@ -25,6 +26,9 @@ export const effects = {
   FILTER_CUTOFF: 2500,
   FILTER_RESONANCE: 1,
   TREMOLO_RATE: 5,
+  // Pulse length while an external MIDI clock is running (a DIVISIONS key);
+  // TREMOLO_RATE applies when there's no clock, or when this is 'off'.
+  tremoloSync: '1/8',
   TREMOLO_DEPTH: 0.5,
   FX_RAMP: 0.05,
 
@@ -69,12 +73,8 @@ export function init() {
   effects.tremoloDepthGain = audio.ctx.createGain();
   effects.tremoloDepthGain.gain.value = tremoloDepth / 2;
 
-  effects.tremoloLFO = audio.ctx.createOscillator();
-  effects.tremoloLFO.type = 'sine';
-  effects.tremoloLFO.frequency.value = effects.TREMOLO_RATE;
-  effects.tremoloLFO.connect(effects.tremoloDepthGain);
+  startLFO(audio.ctx.currentTime);
   effects.tremoloDepthGain.connect(effects.tremoloGain.gain);
-  effects.tremoloLFO.start();
 
   effects.delaySend = audio.ctx.createGain();
   effects.delaySend.gain.value = effects.delayEnabled ? effects.DELAY_SEND_LEVEL : 0;
@@ -171,8 +171,79 @@ export function setTremoloEnabled(enabled) {
 
 export function setTremoloRate(hz) {
   effects.TREMOLO_RATE = hz;
-  if (effects.tremoloLFO) effects.tremoloLFO.frequency.value = hz;
+  if (!isTremoloSynced()) setLFOFrequency(hz);
 }
+
+export function isTremoloSynced() {
+  return clock.active && clock.bpm !== null && effects.tremoloSync !== 'off';
+}
+
+export function setTremoloSync(division) {
+  if (!(division in DIVISIONS)) return;
+  effects.tremoloSync = division;
+  setLFOFrequency(isTremoloSynced() ? syncedTremoloHz() : effects.TREMOLO_RATE);
+}
+
+// An OscillatorNode's phase can't be read or set, so it's tracked here (in
+// cycles) by accounting for every frequency change — which means all of them
+// have to go through setLFOFrequency.
+let lfoPhase = 0;
+let lfoPhaseTime = 0;
+// Whether the current LFO began at a precisely known time. The one made at
+// page load doesn't: the audio thread is still spinning up, so it can start
+// tens of ms after currentTime says, throwing the tracked phase off for good.
+let lfoPhaseKnown = false;
+
+function startLFO(when) {
+  effects.tremoloLFO = audio.ctx.createOscillator();
+  effects.tremoloLFO.type = 'sine';
+  effects.tremoloLFO.frequency.value = effects.TREMOLO_RATE;
+  effects.tremoloLFO.connect(effects.tremoloDepthGain);
+  effects.tremoloLFO.start(when);
+  lfoPhase = 0;
+  lfoPhaseTime = when;
+  lfoPhaseKnown = false;
+}
+
+function setLFOFrequency(hz) {
+  if (!effects.tremoloLFO) return;
+  // Not before its start time, while a new LFO is still waiting to begin.
+  const now = Math.max(audio.ctx.currentTime, lfoPhaseTime);
+  lfoPhase = (lfoPhase + effects.tremoloLFO.frequency.value * (now - lfoPhaseTime)) % 1;
+  lfoPhaseTime = now;
+  effects.tremoloLFO.frequency.value = hz;
+}
+
+const syncedTremoloHz = () => clock.bpm / 60 * TICKS_PER_BEAT / DIVISIONS[effects.tremoloSync];
+
+// Matching the tempo alone would leave the pulse at a random offset from the
+// beat, drifting. So twice a beat, nudge the frequency to close the gap
+// between where the LFO is and where the beat says it should be.
+onClock('tick', (position, timeStamp) => {
+  if (!effects.tremoloLFO || !isTremoloSynced() || position % (TICKS_PER_BEAT / 2) !== 0) return;
+  const hz = syncedTremoloHz();
+  if (!lfoPhaseKnown) {
+    effects.tremoloLFO.stop();
+    startLFO(audio.ctx.currentTime + 0.05);
+    lfoPhaseKnown = true;
+    setLFOFrequency(hz);
+    return; // the next pass lines it up
+  }
+  setLFOFrequency(hz); // brings lfoPhase up to now
+  // How long ago the tick actually arrived, if the main thread was busy.
+  const late = Math.min(Math.max(performance.now() - timeStamp, 0), 100) / 1000;
+  // +0.25: a sine peaks a quarter-cycle in, putting full volume on the beat.
+  const target = position / DIVISIONS[effects.tremoloSync] + 0.25 + hz * late;
+  let error = (target - lfoPhase) % 1;
+  if (error > 0.5) error -= 1;
+  if (error < -0.5) error += 1;
+  // Spread over at least one cycle, so the rate never shifts by over half.
+  setLFOFrequency(hz + error / Math.max(30 / clock.bpm, 1 / hz));
+});
+
+onClock('status', () => {
+  if (!clock.active) setLFOFrequency(effects.TREMOLO_RATE);
+});
 
 export function setTremoloDepth(depth) {
   effects.TREMOLO_DEPTH = depth;

@@ -499,6 +499,9 @@
     color: var(--text);
     font-variant-numeric: tabular-nums;
   }
+  .fx-dialog-param input[type="range"]:disabled {
+    opacity: 0.45;
+  }
   .fx-dialog-param input[type="range"] {
     width: 100%;
     accent-color: var(--accent-active);

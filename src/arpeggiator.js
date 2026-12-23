@@ -1,4 +1,5 @@
 import { stopVoice, startVoice } from './audio.js';
+import { clock, onClock, DIVISIONS } from './clock.js';
 
 // Note-order strategies: each maps a chord's target Map<id, freq> (as built
 // by degree-joystick's voicesForDegree, already in ascending-pitch id order
@@ -23,6 +24,9 @@ export const arpeggiator = {
   enabled: false,
   order: 'up',
   RATE_HZ: 8,
+  // Step length while an external MIDI clock is running (a DIVISIONS key);
+  // RATE_HZ applies when there's no clock, or when this is 'off'.
+  sync: '1/16',
   // The chord currently being arpeggiated, id -> freq, in the order given by
   // ORDERS[order] — rebuilt whenever the held chord changes (new chord,
   // direction/key change while held). Empty when nothing is held.
@@ -65,6 +69,29 @@ export function setArpRate(hz) {
   }
 }
 
+export function isArpSynced() {
+  return clock.active && arpeggiator.sync !== 'off';
+}
+
+export function setArpSync(division) {
+  if (!(division in DIVISIONS)) return;
+  arpeggiator.sync = division;
+  followClock();
+}
+
+// Hand stepping over between the free-running timer and the clock's ticks.
+function followClock() {
+  if (isArpSynced()) stopTimer();
+  else if (arpeggiator.enabled && arpeggiator.sequence.length > 0) startTimer();
+}
+
+onClock('status', followClock);
+onClock('start', () => { arpeggiator.stepIndex = 0; });
+onClock('tick', (position) => {
+  if (!arpeggiator.enabled || !isArpSynced()) return;
+  if (position % DIVISIONS[arpeggiator.sync] === 0) tick();
+});
+
 // The most recent target Map<id, freq> handed to updateArpChord, kept so
 // setArpOrder can re-derive the sequence from it without the caller having
 // to resupply the chord.
@@ -100,6 +127,8 @@ export function updateArpChord(target) {
 }
 
 function startTimer() {
+  // Synced: the first note waits for the next grid step, so it's in time too.
+  if (isArpSynced()) return;
   if (arpeggiator.timerId != null) return;
   tick();
   arpeggiator.timerId = setInterval(tick, 1000 / arpeggiator.RATE_HZ);

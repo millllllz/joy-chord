@@ -28,6 +28,8 @@ import {
   setFilterResonance,
   setTremoloRate,
   setTremoloDepth,
+  setTremoloSync,
+  isTremoloSynced,
   setVocoderSendLevel,
 } from './effects.js';
 import { setVocoderEnabled } from './vocoder.js';
@@ -41,7 +43,8 @@ import { init as initPiano, setControlSurface, setPianoMode, releasePiano } from
 import { init as initDebug, debugLog } from './debug.js';
 import { chords } from './chords.js';
 import { init as initFullscreen } from './fullscreen.js';
-import { arpeggiator, ORDER_NAMES, setArpEnabled, setArpOrder, setArpRate } from './arpeggiator.js';
+import { arpeggiator, ORDER_NAMES, setArpEnabled, setArpOrder, setArpRate, setArpSync, isArpSynced } from './arpeggiator.js';
+import { clock, onClock, DIVISION_NAMES } from './clock.js';
 import { initMIDI } from './midi.js';
 
 // Initialize audio system
@@ -364,6 +367,50 @@ arpOrderSelect.value = arpeggiator.order;
 arpOrderSelect.addEventListener('change', () => {
   setArpOrder(arpOrderSelect.value);
   scheduleSave();
+});
+
+// Clock sync: while a MIDI clock is driving the rate, the Rate slider does
+// nothing — so disable it and show the tempo being followed in its place.
+function wireClockSync({ select, slider, valueEl, value, setSync, isSynced, rate }) {
+  DIVISION_NAMES.forEach(name => {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = name === 'off' ? 'Off' : name;
+    select.appendChild(option);
+  });
+  select.value = value();
+  const refresh = () => {
+    const synced = isSynced();
+    slider.disabled = synced;
+    valueEl.textContent = !synced ? `${rate().toFixed(1)}Hz`
+      : clock.bpm === null ? 'MIDI clock' : `${Math.round(clock.bpm)} BPM`;
+  };
+  select.addEventListener('change', () => {
+    setSync(select.value);
+    refresh();
+    scheduleSave();
+  });
+  onClock('status', refresh);
+  refresh();
+}
+
+wireClockSync({
+  select: document.getElementById('arp-sync-select'),
+  slider: document.getElementById('arp-rate-slider'),
+  valueEl: document.getElementById('arp-rate-value'),
+  value: () => arpeggiator.sync,
+  setSync: setArpSync,
+  isSynced: isArpSynced,
+  rate: () => arpeggiator.RATE_HZ,
+});
+wireClockSync({
+  select: document.getElementById('tremolo-sync-select'),
+  slider: document.getElementById('tremolo-rate-slider'),
+  valueEl: document.getElementById('tremolo-rate-value'),
+  value: () => effects.tremoloSync,
+  setSync: setTremoloSync,
+  isSynced: isTremoloSynced,
+  rate: () => effects.TREMOLO_RATE,
 });
 
 // Initialize UI

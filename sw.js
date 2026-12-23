@@ -10,6 +10,7 @@ const ASSETS = [
   './src/arpeggiator.js',
   './src/audio.js',
   './src/chords.js',
+  './src/clock.js',
   './src/debug.js',
   './src/degree-joystick.js',
   './src/effects.js',

@@ -1,4 +1,5 @@
 import { startVoice, stopVoice, noteFreq } from './audio.js';
+import { handleClockMessage } from './clock.js';
 
 export const midi = {
   access: null,
@@ -41,6 +42,7 @@ function attachMIDIInputListener(input) {
 }
 
 function handleMIDIMessage(event) {
+  if (handleClockMessage(event.data, event.timeStamp, event.target)) return;
   const [status, data1, data2] = event.data;
   const command = status & 0xf0;
 

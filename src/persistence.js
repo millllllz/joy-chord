@@ -28,9 +28,11 @@ import {
   setFilterResonance,
   setTremoloRate,
   setTremoloDepth,
+  setTremoloSync,
   setVocoderSendLevel,
 } from './effects.js';
-import { arpeggiator, ORDER_NAMES, setArpEnabled, setArpOrder, setArpRate } from './arpeggiator.js';
+import { arpeggiator, ORDER_NAMES, setArpEnabled, setArpOrder, setArpRate, setArpSync } from './arpeggiator.js';
+import { DIVISION_NAMES } from './clock.js';
 import { setKeyRoot, setModifierSet, setOctave } from './degree-joystick.js';
 import { chords, MODIFIER_SET_NAMES } from './chords.js';
 import { setControlSurface, setPianoMode } from './piano-surface.js';
@@ -96,6 +98,7 @@ const SCHEMA = {
 
   tremolo: { read: () => effects.tremoloEnabled, write: setTremoloEnabled, valid: boolean },
   tremoloRate: { read: () => effects.TREMOLO_RATE, write: setTremoloRate, valid: number(0.5, 12) },
+  tremoloSync: { read: () => effects.tremoloSync, write: setTremoloSync, valid: oneOf(DIVISION_NAMES) },
   tremoloDepth: { read: () => effects.TREMOLO_DEPTH, write: setTremoloDepth, valid: number(0, 1) },
 
   // Deliberately no `vocoder` enabled flag here, unlike every other effect —
@@ -107,6 +110,7 @@ const SCHEMA = {
   arp: { read: () => arpeggiator.enabled, write: setArpEnabled, valid: boolean },
   arpOrder: { read: () => arpeggiator.order, write: setArpOrder, valid: oneOf(ORDER_NAMES) },
   arpRate: { read: () => arpeggiator.RATE_HZ, write: setArpRate, valid: number(1, 20) },
+  arpSync: { read: () => arpeggiator.sync, write: setArpSync, valid: oneOf(DIVISION_NAMES) },
 };
 
 export function collectSettings() {
